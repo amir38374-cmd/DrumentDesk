@@ -170,21 +170,6 @@ patch(
                             fontSize: 16)),
                   ),
                 ),
-                const SizedBox(height: 14),
-                Wrap(spacing: 10, runSpacing: 10, children: [
-                  _dcTile(Icons.folder_rounded, 'Transfer file',
-                      () => onConnect(isFileTransfer: true)),
-                  _dcTile(Icons.videocam_rounded, 'View camera',
-                      () => onConnect(isViewCamera: true)),
-                  _dcTile(Icons.terminal_rounded,
-                      '${translate('Terminal')} (beta)',
-                      () => onConnect(isTerminal: true)),
-                  if (isDesktop)
-                    _dcTile(Icons.swap_horiz_rounded, 'TCP tunneling',
-                        () => onConnect(isTcpTunneling: true)),
-                  _dcTile(Icons.verified_user_rounded, 'Request approval',
-                      () => _approvalMenu(context)),
-                ]),
               ]),
             ),
           ],
@@ -194,89 +179,6 @@ patch(
     return Container(
         constraints: const BoxConstraints(maxWidth: 600)""",
     regex=True,
-)
-patch(
-    "flutter/lib/desktop/pages/connection_page.dart",
-    "  /// UI for the remote ID TextField.",
-    """  Offset _dcTapPos = Offset.zero;
-
-  Widget _dcTile(IconData icon, String label, VoidCallback onTap) {
-    return SizedBox(
-      width: 112,
-      height: 104,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16.0),
-        onTapDown: (e) => _dcTapPos = e.globalPosition,
-        onTap: onTap,
-        child: Container(
-          decoration: BoxDecoration(
-            color: MyTheme.dcCard,
-            borderRadius: BorderRadius.circular(16.0),
-            border: Border.all(color: MyTheme.dcLine),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, color: MyTheme.accent, size: 28),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text(label,
-                    style: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w700),
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _approvalMenu(BuildContext context) async {
-    MenuEntryButton<String> a(String title,
-            {bool isFileTransfer = false,
-            bool isViewCamera = false,
-            bool isTerminal = false,
-            bool isTcpTunneling = false}) =>
-        MenuEntryButton<String>(
-          childBuilder: (style) => Text(translate(title), style: style),
-          proc: () => connect(context, _idController.id,
-              loginMethod: 'request-approval',
-              isFileTransfer: isFileTransfer,
-              isViewCamera: isViewCamera,
-              isTerminal: isTerminal,
-              isTcpTunneling: isTcpTunneling),
-          padding: EdgeInsets.symmetric(horizontal: kDesktopMenuPadding.left),
-          dismissOnClicked: true,
-        );
-    final x = _dcTapPos.dx;
-    final y = _dcTapPos.dy;
-    await mod_menu.showMenu(
-      context: context,
-      position: RelativeRect.fromLTRB(x, y, x, y),
-      items: <MenuEntryBase<String>>[
-        a('Connect'),
-        a('Transfer file', isFileTransfer: true),
-        a('View camera', isViewCamera: true),
-        a('${translate('Terminal')} (beta)', isTerminal: true),
-        if (isDesktop) a('TCP tunneling', isTcpTunneling: true),
-      ]
-          .map((e) => e.build(
-              context,
-              const MenuConfig(
-                  commonColor: CustomPopupMenuTheme.commonColor,
-                  height: CustomPopupMenuTheme.height,
-                  dividerHeight: CustomPopupMenuTheme.dividerHeight)))
-          .expand((i) => i)
-          .toList(),
-      elevation: 8,
-    );
-  }
-
-  /// UI for the remote ID TextField.""",
 )
 # Special look: soft navy -> teal glow behind the connect page
 patch(
@@ -350,62 +252,143 @@ patch(CP, r"decoration: InputDecoration\(\s*filled: false,\s*counterText: '',",
                                   borderRadius: BorderRadius.circular(16.0),
                                   borderSide: BorderSide(color: MyTheme.accent, width: 1.5)),
                               counterText: '',""", regex=True)
-# ---- DruDesk tiles: ONE Settings tile + Recent/Favorites/... as square boxes under ID+password
-TILES = """Widget buildTileGrid(BuildContext context) {
-    return ChangeNotifierProvider.value(
-      value: gFFI.peerTabModel,
-      child: Consumer<PeerTabModel>(builder: (context, model, child) {
-        final tiles = <Widget>[
-          ...model.visibleEnabledOrderedIndexs.map((t) => buildTile(
-                context,
-                PeerTabModel.icons[t],
-                PeerTabModel.tabNames[t],
-                model.currentTab == t,
-                () async {
-                  if (t != model.currentTab) {
-                    model.setCurrentTabCachedPeers([]);
-                  }
-                  model.setCurrentTab(t);
-                  if (t == 3) {
-                    gFFI.abModel.pullAb(
-                        force: ForcePullAb.listAndCurrent, quiet: false);
-                  }
-                  if (t == 4) {
-                    gFFI.groupModel.pull(force: true);
-                  }
-                  await bind.setLocalFlutterOption(
-                      k: kOptionPeerTabIndex, v: t.toString());
-                },
-              )),
-          buildTile(context, Icons.settings_rounded, 'Settings', false,
-              () => DesktopTabPage.onAddSetting()),
-        ];
-        return Container(
-          margin: const EdgeInsets.fromLTRB(16, 0, 12, 12),
-          child: GridView.count(
-            crossAxisCount: 3,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 1.0,
-            children: tiles,
+DC_PANEL = r'''import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/models/model.dart';
+import 'package:flutter_hbb/models/peer_tab_model.dart';
+import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:provider/provider.dart';
+
+/// DruDesk home panel: two swipeable pages (DruDesk / App management) of square tiles.
+class DcPanel extends StatefulWidget {
+  final String Function() getId;
+  final void Function(String key) onSetting;
+  final bool showTcp;
+  final bool mobile;
+  const DcPanel(
+      {Key? key,
+      required this.getId,
+      required this.onSetting,
+      this.showTcp = true,
+      this.mobile = false})
+      : super(key: key);
+
+  @override
+  State<DcPanel> createState() => _DcPanelState();
+}
+
+class _DcPanelState extends State<DcPanel> {
+  final PageController _pc = PageController();
+  int _idx = 0;
+  Offset _pos = Offset.zero;
+  static const List<String> _fa = ['اخیر', 'موردعلاقه', 'کشف‌شده'];
+  static const List<String> _en = ['Recent', 'Favorites', 'Discovered'];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      try {
+        final m = gFFI.peerTabModel;
+        if (m.currentTab > 2) {
+          m.setCurrentTab(0);
+        }
+      } catch (_) {}
+    });
+  }
+
+  @override
+  void dispose() {
+    _pc.dispose();
+    super.dispose();
+  }
+
+  void _go(int i) {
+    _pc.animateToPage(i,
+        duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+  }
+
+  void _connect(
+      {bool f = false,
+      bool v = false,
+      bool t = false,
+      bool p = false,
+      String? approval}) {
+    connect(context, widget.getId(),
+        isFileTransfer: f,
+        isViewCamera: v,
+        isTerminal: t,
+        isTcpTunneling: p,
+        loginMethod: approval);
+  }
+
+  Future<void> _approvalMenu() async {
+    final x = _pos.dx;
+    final y = _pos.dy;
+    final sel = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(x, y, x, y),
+      items: [
+        PopupMenuItem(value: 'c', child: Text(translate('Connect'))),
+        PopupMenuItem(value: 'f', child: Text(translate('Transfer file'))),
+        PopupMenuItem(value: 'v', child: Text(translate('View camera'))),
+        PopupMenuItem(value: 't', child: Text(translate('Terminal'))),
+        if (widget.showTcp)
+          PopupMenuItem(value: 'p', child: Text(translate('TCP tunneling'))),
+      ],
+    );
+    if (sel == null) return;
+    _connect(
+        f: sel == 'f',
+        v: sel == 'v',
+        t: sel == 't',
+        p: sel == 'p',
+        approval: 'request-approval');
+  }
+
+  Widget _seg(String fa, String en, bool on, VoidCallback onTap) {
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12.0),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            gradient: on
+                ? LinearGradient(colors: [MyTheme.accent, MyTheme.dcG2])
+                : null,
+            borderRadius: BorderRadius.circular(12.0),
           ),
-        );
-      }),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(fa,
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: on ? MyTheme.dcOnBrand : null)),
+              Text(en,
+                  style: TextStyle(
+                      fontSize: 10,
+                      color: on ? MyTheme.dcOnBrand : Colors.grey)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
-  Widget buildTile(BuildContext context, IconData icon, String label,
-      bool selected, VoidCallback onTap) {
+  Widget _tile(IconData icon, String fa, String en, bool selected,
+      VoidCallback onTap) {
     return InkWell(
       borderRadius: BorderRadius.circular(16.0),
+      onTapDown: (e) => _pos = e.globalPosition,
       onTap: onTap,
       child: Container(
         decoration: BoxDecoration(
-          color: selected
-              ? MyTheme.accent.withOpacity(0.18)
-              : MyTheme.dcCard,
+          color:
+              selected ? MyTheme.accent.withOpacity(0.18) : MyTheme.dcCard,
           borderRadius: BorderRadius.circular(16.0),
           border: Border.all(
               color: selected ? MyTheme.accent : MyTheme.dcLine,
@@ -414,18 +397,182 @@ TILES = """Widget buildTileGrid(BuildContext context) {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: MyTheme.accent, size: 26),
-            const SizedBox(height: 6),
+            Icon(icon, color: MyTheme.accent, size: 24),
+            const SizedBox(height: 5),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text(translate(label),
-                  style: const TextStyle(fontSize: 11),
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: Text(fa,
+                  style: const TextStyle(
+                      fontSize: 11, fontWeight: FontWeight.w700),
                   textAlign: TextAlign.center,
-                  maxLines: 2,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: Text(en,
+                  style: const TextStyle(fontSize: 9, color: Colors.grey),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _grid(List<Widget> tiles, double ar) {
+    return GridView.count(
+      crossAxisCount: 3,
+      padding: EdgeInsets.zero,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      childAspectRatio: ar,
+      children: tiles,
+    );
+  }
+
+  Widget _dot(bool on) {
+    return Container(
+      width: 18,
+      height: 5,
+      margin: const EdgeInsets.symmetric(horizontal: 3),
+      decoration: BoxDecoration(
+        color: on ? MyTheme.accent : MyTheme.dcLine,
+        borderRadius: BorderRadius.circular(5),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double ar = widget.mobile ? 0.95 : 1.05;
+    return ChangeNotifierProvider.value(
+      value: gFFI.peerTabModel,
+      child: Consumer<PeerTabModel>(builder: (context, model, child) {
+        final page1 = <Widget>[
+          ...model.visibleEnabledOrderedIndexs.where((t) => t < 3).map(
+                (t) => _tile(PeerTabModel.icons[t], _fa[t], _en[t],
+                    model.currentTab == t, () async {
+                  if (t != model.currentTab) {
+                    model.setCurrentTabCachedPeers([]);
+                  }
+                  model.setCurrentTab(t);
+                  await bind.setLocalFlutterOption(
+                      k: kOptionPeerTabIndex, v: t.toString());
+                }),
+              ),
+          _tile(Icons.folder_rounded, 'انتقال فایل', 'Transfer file', false,
+              () => _connect(f: true)),
+          _tile(Icons.videocam_rounded, 'دوربین', 'View camera', false,
+              () => _connect(v: true)),
+          _tile(Icons.terminal_rounded, 'ترمینال', 'Terminal', false,
+              () => _connect(t: true)),
+          if (widget.showTcp)
+            _tile(Icons.swap_horiz_rounded, 'تونل TCP', 'TCP tunnel', false,
+                () => _connect(p: true)),
+          _tile(Icons.verified_user_rounded, 'درخواست تأیید',
+              'Request approval', false, () => _approvalMenu()),
+        ];
+        final page2 = widget.mobile
+            ? <Widget>[
+                _tile(Icons.settings_rounded, 'تنظیمات', 'Settings', false,
+                    () => widget.onSetting('general')),
+                _tile(Icons.palette_rounded, 'شخصی‌سازی', 'Personalize',
+                    false, () => widget.onSetting('general')),
+                _tile(Icons.translate_rounded, 'زبان', 'Language', false,
+                    () => widget.onSetting('general')),
+                _tile(Icons.info_rounded, 'درباره', 'About', false,
+                    () => widget.onSetting('about')),
+              ]
+            : <Widget>[
+                _tile(Icons.settings_rounded, 'عمومی', 'General', false,
+                    () => widget.onSetting('general')),
+                _tile(Icons.shield_rounded, 'امنیت', 'Security', false,
+                    () => widget.onSetting('safety')),
+                _tile(Icons.network_check_rounded, 'شبکه', 'Network', false,
+                    () => widget.onSetting('network')),
+                _tile(Icons.desktop_windows_rounded, 'نمایش', 'Display',
+                    false, () => widget.onSetting('display')),
+                _tile(Icons.palette_rounded, 'شخصی‌سازی', 'Personalize',
+                    false, () => widget.onSetting('general')),
+                _tile(Icons.translate_rounded, 'زبان', 'Language', false,
+                    () => widget.onSetting('general')),
+                _tile(Icons.info_rounded, 'درباره', 'About', false,
+                    () => widget.onSetting('about')),
+              ];
+        return LayoutBuilder(builder: (context, c) {
+          final tileW = (c.maxWidth - 16) / 3;
+          final h = 3 * (tileW / ar) + 16;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: MyTheme.dcSeg,
+                  borderRadius: BorderRadius.circular(16.0),
+                  border: Border.all(color: MyTheme.dcLine),
+                ),
+                child: Row(children: [
+                  _seg('درودسک', 'DruDesk', _idx == 0, () => _go(0)),
+                  const SizedBox(width: 4),
+                  _seg('مدیریت برنامه', 'App management', _idx == 1,
+                      () => _go(1)),
+                ]),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: h,
+                child: PageView(
+                  controller: _pc,
+                  onPageChanged: (i) => setState(() => _idx = i),
+                  children: [_grid(page1, ar), _grid(page2, ar)],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [_dot(_idx == 0), _dot(_idx == 1)],
+              ),
+            ],
+          );
+        });
+      }),
+    );
+  }
+}
+'''
+_dp = "flutter/lib/common/widgets/dc_panel.dart"
+if not errors:
+    os.makedirs(os.path.dirname(_dp), exist_ok=True)
+    open(_dp, "w", encoding="utf-8").write(DC_PANEL)
+    print("ok  " + _dp + ": created")
+# ---- DruDesk tiles: ONE Settings tile + Recent/Favorites/... as square boxes under ID+password
+TILES = """Widget buildTileGrid(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 12, 12),
+      child: DcPanel(
+        getId: () {
+          try {
+            return Get.find<IDTextEditingController>().id;
+          } catch (_) {
+            return '';
+          }
+        },
+        onSetting: (k) {
+          final m = {
+            'general': SettingsTabKey.general,
+            'safety': SettingsTabKey.safety,
+            'network': SettingsTabKey.network,
+            'display': SettingsTabKey.display,
+            'about': SettingsTabKey.about,
+          };
+          DesktopTabPage.onAddSetting(
+              initialPage: m[k] ?? SettingsTabKey.general);
+        },
       ),
     );
   }
@@ -436,7 +583,7 @@ patch(HOME, "if (!isOutgoingOnly) buildPasswordBoard(context),",
       "if (!isOutgoingOnly) buildPasswordBoard(context),\n      if (!isOutgoingOnly) buildTileGrid(context),")
 patch(HOME, "width: isIncomingOnly ? 280.0 : 200.0,", "width: 270.0,")
 patch(HOME, "import 'package:flutter_hbb/models/platform_model.dart';",
-      "import 'package:flutter_hbb/models/platform_model.dart';\nimport 'package:flutter_hbb/models/peer_tab_model.dart';\nimport 'package:flutter_hbb/models/ab_model.dart';")
+      "import 'package:flutter_hbb/models/platform_model.dart';\nimport 'package:flutter_hbb/common/formatter/id_formatter.dart';\nimport 'package:flutter_hbb/common/widgets/dc_panel.dart';")
 # no second Settings: remove the dots button beside ID and the menu icon in the title bar
 patch(HOME, "buildPopupMenu(context)", "const SizedBox.shrink()")
 patch("flutter/lib/desktop/pages/desktop_tab_page.dart", "offstage: bind.isIncomingOnly() || bind.isDisableSettings(),", "offstage: true,")
@@ -479,7 +626,9 @@ patch(COMMON, "static const Color accent = Color(0xFF2BB58F);",
       ? const [Color(0xFF080E1C), Color(0xFF0B1A2A), Color(0xFF0F2B33)]
       : const [Color(0xFFF6FAF9), Color(0xFFEAF5F1), Color(0xFFE3EEF6)];
   static Color get dcG2 =>
-      dcDark ? const Color(0xFF9B8CFF) : const Color(0xFF6D5CE0);
+      dcDark
+          ? Color.lerp(accent, Colors.white, 0.38)!
+          : Color.lerp(accent, Colors.black, 0.28)!;
   static Color get dcOnBrand =>
       dcDark ? const Color(0xFF06231A) : Colors.white;
   static Widget dcBackdrop(Widget child) => Container(
@@ -585,79 +734,24 @@ MHP = "flutter/lib/mobile/pages/home_page.dart"
 patch(MCP, r"borderRadius: BorderRadius\.all\(Radius\.circular\(13\)\),",
       "borderRadius: BorderRadius.all(Radius.circular(16)),\n            border: Border.all(color: MyTheme.dcLine),", regex=True)
 patch(MCP, "import 'home_page.dart';",
-      "import 'home_page.dart';\nimport '../../models/peer_tab_model.dart';\nimport '../../models/ab_model.dart';")
+      "import 'home_page.dart';\nimport '../../common/widgets/dc_panel.dart';\nimport 'settings_page.dart';")
 patch(MCP, r"_buildRemoteIDTextField\(\),(\s*)\]\)\),", r"_buildRemoteIDTextField(),\1_buildTileGrid(),\1])),", regex=True)
 patch(MCP, "/// Callback for the connect button.", """Widget _buildTileGrid() {
-    return ChangeNotifierProvider.value(
-      value: gFFI.peerTabModel,
-      child: Consumer<PeerTabModel>(builder: (context, model, child) {
-        return Container(
-          margin: const EdgeInsets.fromLTRB(2, 4, 2, 8),
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: MyTheme.dcSeg,
-            borderRadius: BorderRadius.circular(16.0),
-            border: Border.all(color: MyTheme.dcLine),
-          ),
-          child: Row(
-            children: model.visibleEnabledOrderedIndexs.map((t) {
-              final selected = model.currentTab == t;
-              return Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12.0),
-                  onTap: () async {
-                    if (t != model.currentTab) {
-                      model.setCurrentTabCachedPeers([]);
-                    }
-                    model.setCurrentTab(t);
-                    if (t == 3) {
-                      gFFI.abModel.pullAb(
-                          force: ForcePullAb.listAndCurrent, quiet: false);
-                    }
-                    if (t == 4) {
-                      gFFI.groupModel.pull(force: true);
-                    }
-                    await bind.setLocalFlutterOption(
-                        k: kOptionPeerTabIndex, v: t.toString());
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      gradient: selected
-                          ? LinearGradient(colors: [
-                              MyTheme.accent,
-                              MyTheme.dcG2
-                            ])
-                          : null,
-                      borderRadius: BorderRadius.circular(12.0),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(PeerTabModel.icons[t],
-                            size: 20,
-                            color: selected
-                                ? const Color(0xFF080E1C)
-                                : MyTheme.accent),
-                        const SizedBox(height: 3),
-                        Text(translate(PeerTabModel.tabNames[t]),
-                            style: TextStyle(
-                                fontSize: 9,
-                                color: selected
-                                    ? const Color(0xFF080E1C)
-                                    : null),
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        );
-      }),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 4, 2, 8),
+      child: DcPanel(
+        mobile: true,
+        showTcp: false,
+        getId: () => _idController.id,
+        onSetting: (k) {
+          Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => Scaffold(
+                      appBar: AppBar(title: Text(translate('Settings'))),
+                      body: SettingsPage())));
+        },
+      ),
     );
   }
 
