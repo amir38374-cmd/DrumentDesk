@@ -320,7 +320,7 @@ class _DcPanelState extends State<DcPanel> {
         isViewCamera: v,
         isTerminal: t,
         isTcpTunneling: p,
-        loginMethod: approval);
+        loginMethod: approval ?? '');
   }
 
   Future<void> _approvalMenu() async {
