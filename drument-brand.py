@@ -381,14 +381,14 @@ class _DcPanelState extends State<DcPanel> {
 
   Widget _tile(IconData icon, String fa, String en, bool selected,
       VoidCallback onTap) {
+    final double box = widget.mobile ? 38 : 30;
     return InkWell(
       borderRadius: BorderRadius.circular(16.0),
       onTapDown: (e) => _pos = e.globalPosition,
       onTap: onTap,
       child: Container(
         decoration: BoxDecoration(
-          color:
-              selected ? MyTheme.accent.withOpacity(0.18) : MyTheme.dcCard,
+          color: selected ? MyTheme.accent.withOpacity(0.14) : MyTheme.dcCard,
           borderRadius: BorderRadius.circular(16.0),
           border: Border.all(
               color: selected ? MyTheme.accent : MyTheme.dcLine,
@@ -397,7 +397,15 @@ class _DcPanelState extends State<DcPanel> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: MyTheme.accent, size: 24),
+            Container(
+              width: box,
+              height: box,
+              decoration: BoxDecoration(
+                color: MyTheme.accent.withOpacity(0.16),
+                borderRadius: BorderRadius.circular(12.0),
+              ),
+              child: Icon(icon, color: MyTheme.accent, size: box * 0.55),
+            ),
             const SizedBox(height: 5),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -448,7 +456,7 @@ class _DcPanelState extends State<DcPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final double ar = widget.mobile ? 0.95 : 1.05;
+    final double ar = widget.mobile ? 1.1 : 1.0;
     return ChangeNotifierProvider.value(
       value: gFFI.peerTabModel,
       child: Consumer<PeerTabModel>(builder: (context, model, child) {
@@ -544,6 +552,60 @@ class _DcPanelState extends State<DcPanel> {
     );
   }
 }
+
+class DcLogo extends StatelessWidget {
+  final double size;
+  const DcLogo({Key? key, this.size = 22}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: size * 1.4,
+          height: size * 1.4,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+                colors: [MyTheme.accent, MyTheme.dcG2]),
+            borderRadius: BorderRadius.circular(size * 0.45),
+          ),
+          child: CustomPaint(painter: _DcRingPainter()),
+        ),
+        const SizedBox(width: 8),
+        ShaderMask(
+          shaderCallback: (r) => LinearGradient(
+              colors: [MyTheme.accent, MyTheme.dcG2]).createShader(r),
+          child: Text('DruDesk',
+              style: TextStyle(
+                  fontSize: size,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white)),
+        ),
+      ],
+    );
+  }
+}
+
+class _DcRingPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = size.width * 0.09;
+    final r = Rect.fromCircle(
+        center: Offset(size.width / 2, size.height / 2),
+        radius: size.width * 0.26);
+    canvas.drawArc(r, 0.8, 5.0, false, p);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
 '''
 _dp = "flutter/lib/common/widgets/dc_panel.dart"
 if not errors:
@@ -627,7 +689,7 @@ patch(COMMON, "static const Color accent = Color(0xFF2BB58F);",
       : const [Color(0xFFF6FAF9), Color(0xFFEAF5F1), Color(0xFFE3EEF6)];
   static Color get dcG2 =>
       dcDark
-          ? Color.lerp(accent, Colors.white, 0.38)!
+          ? Color.lerp(accent, Colors.white, 0.22)!
           : Color.lerp(accent, Colors.black, 0.28)!;
   static Color get dcOnBrand =>
       dcDark ? const Color(0xFF06231A) : Colors.white;
@@ -794,7 +856,7 @@ patch(MHP, r"child: Scaffold\(\s*// backgroundColor: MyTheme\.grayBg,\s*appBar: 
           backgroundColor: Colors.transparent,
           appBar: AppBar(""", regex=True)
 patch(MHP, r"body: _pages\.elementAt\(_selectedIndex\),(\s*)\)\);", r"body: _pages.elementAt(_selectedIndex),\1)));", regex=True)
-patch(MHP, "return Text(bind.mainGetAppNameSync());", "return Image.asset('assets/logo.png', height: 30);")
+patch(MHP, "return Text(bind.mainGetAppNameSync());", "return const DcLogo(size: 20);")
 
 patch(MHP, "bottomNavigationBar: BottomNavigationBar(",
       """bottomNavigationBar: Container(
@@ -865,6 +927,17 @@ patch(MSP, r"ThemeMode\.system, themeMode,(\s*)isOptFixed \? null : setTheme\)(\
         ),
       ]),""", regex=True)
 patch(MSP, "if (!bind.isDisableAccount())", "if (false)", expected=2)
+
+# ---- logo (gradient mark + gradient wordmark, follows the theme color)
+patch(HOME, "child: loadLogo(),", "child: const DcLogo(size: 20),")
+# ---- desktop left pane: no big title text; update/install card moves to the top
+patch(HOME, r"Obx\(\(\) => buildHelpCards\(stateGlobal\.updateUrl\.value\)\)\),", "const SizedBox.shrink()),", regex=True)
+patch(HOME, "buildTip(context),",
+      "FutureBuilder<Widget>(\n        future: Future.value(\n            Obx(() => buildHelpCards(stateGlobal.updateUrl.value))),\n        builder: (_, data) => data.hasData ? data.data! : const Offstage()),")
+# ---- phone: Settings lives in the tiles only (no Settings tab at the bottom)
+patch(MHP, "_pages.add(SettingsPage());", "")
+patch(MHP, "import 'package:flutter/material.dart';", "import 'package:flutter/material.dart';\nimport 'package:flutter_hbb/common/widgets/dc_panel.dart';")
+
 if errors:
     print("\nBRANDING FAILED:", file=sys.stderr)
     for e in errors:
