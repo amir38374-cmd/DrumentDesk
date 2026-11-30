@@ -783,6 +783,18 @@ patch("src/auth_2fa.rs", 'const ISSUER: &str = "RustDesk";', f'const ISSUER: &st
 # ---- Android: own app id (so it installs next to the stock RustDesk), name, icon background
 AND = "flutter/android/app/"
 patch(AND + "build.gradle", 'applicationId "com.carriez.flutter_hbb"', 'applicationId "com.drument.drudesk"')
+# explicit fixed debug keystore (so the signing key is the same on every build)
+patch(AND + "build.gradle", r"signingConfigs \{(\s*)release \{",
+      r"""signingConfigs {\1debug {
+        def dcKs = new File(System.getProperty('user.home') + '/.android/debug.keystore')
+        if (dcKs.exists()) {
+          storeFile dcKs
+          storePassword 'android'
+          keyAlias 'androiddebugkey'
+          keyPassword 'android'
+        }
+      }
+      release {""", regex=True)
 patch(AND + "src/main/AndroidManifest.xml", 'android:label="RustDesk"', 'android:label="' + APP + '"')
 patch(AND + "src/main/AndroidManifest.xml", 'android:label="RustDesk Input"', 'android:label="' + APP + ' Input"')
 patch(AND + "src/main/res/values/strings.xml", '<string name="app_name">RustDesk</string>', '<string name="app_name">' + APP + '</string>')
