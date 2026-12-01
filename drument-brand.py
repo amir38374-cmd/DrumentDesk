@@ -252,7 +252,18 @@ patch(CP, r"decoration: InputDecoration\(\s*filled: false,\s*counterText: '',",
                                   borderRadius: BorderRadius.circular(16.0),
                                   borderSide: BorderSide(color: MyTheme.accent, width: 1.5)),
                               counterText: '',""", regex=True)
-DC_PANEL = r'''import 'package:flutter/material.dart';
+# ---------------------------------------------------------------
+# UPDATE SETTINGS (edit these two lines for every new release)
+# DC_BUILD: bump by 1 on every release you want users to update to.
+# DC_UPDATE_URL: where version.json lives on your server.
+DC_BUILD = 13
+DC_UPDATE_URL = "http://87.107.190.211/drudesk/version.json"
+# ---------------------------------------------------------------
+
+DC_PANEL = r'''import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher_string.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/model.dart';
@@ -289,6 +300,7 @@ class _DcPanelState extends State<DcPanel> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      dcCheckUpdate(context);
       try {
         final m = gFFI.peerTabModel;
         if (m.currentTab > 2) {
@@ -553,6 +565,53 @@ class _DcPanelState extends State<DcPanel> {
   }
 }
 
+const int kDcBuild = __DC_BUILD__;
+const String kDcUpdateUrl = '__DC_UPDATE_URL__';
+bool _dcUpdateChecked = false;
+
+/// Asks the update server if a newer build exists; if so asks the user first.
+Future<void> dcCheckUpdate(BuildContext context) async {
+  if (_dcUpdateChecked) return;
+  _dcUpdateChecked = true;
+  try {
+    final r = await http
+        .get(Uri.parse(kDcUpdateUrl))
+        .timeout(const Duration(seconds: 8));
+    if (r.statusCode != 200) return;
+    final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    final int b = (j['build'] as num).toInt();
+    if (b <= kDcBuild) return;
+    final String url = ((isAndroid ? j['android'] : j['windows']) ?? '')
+        .toString();
+    if (url.isEmpty) return;
+    final String notes = (j['notes'] ?? '').toString();
+    final String ver = (j['version'] ?? '').toString();
+    // ignore: use_build_context_synchronously
+    if (!context.mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('نسخه جدید درودسک $ver'),
+        content: Text(
+            (notes.isEmpty ? '' : '$notes\n\n') +
+                'می‌خوای آپدیت کنی؟\nUpdate now?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('بعداً / Later')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('آپدیت / Update')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await launchUrlString(url, mode: LaunchMode.externalApplication);
+    }
+  } catch (_) {}
+}
+
 class DcLogo extends StatelessWidget {
   final double size;
   const DcLogo({Key? key, this.size = 22}) : super(key: key);
@@ -610,7 +669,7 @@ class _DcRingPainter extends CustomPainter {
 _dp = "flutter/lib/common/widgets/dc_panel.dart"
 if not errors:
     os.makedirs(os.path.dirname(_dp), exist_ok=True)
-    open(_dp, "w", encoding="utf-8").write(DC_PANEL)
+    open(_dp, "w", encoding="utf-8").write(DC_PANEL.replace("__DC_BUILD__", str(DC_BUILD)).replace("__DC_UPDATE_URL__", DC_UPDATE_URL))
     print("ok  " + _dp + ": created")
 # ---- DruDesk tiles: ONE Settings tile + Recent/Favorites/... as square boxes under ID+password
 TILES = """Widget buildTileGrid(BuildContext context) {
